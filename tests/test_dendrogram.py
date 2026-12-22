@@ -8,6 +8,7 @@ from scipy import sparse
 import scanpy as sc
 from testing.scanpy._helpers.data import pbmc68k_reduced
 from testing.scanpy._pytest.marks import needs
+from testing.scanpy._pytest.params import ARRAY_TYPES_MEM
 
 n_neighbors = 5
 key = "test"
@@ -127,21 +128,25 @@ def test_dendrogram_groupby_ref():
     assert "dendrogram_bulk_labels_phase" in adata.uns
 
 
-def test_dendrogram_unused_categories(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("array_type", ARRAY_TYPES_MEM)
+def test_dendrogram_unused_categories(
+    caplog: pytest.LogCaptureFixture, array_type
+) -> None:
     """Categories without observations go last instead of failing (#2418)."""
     from scipy.cluster.hierarchy import is_valid_linkage
 
     adata = pbmc68k_reduced()
     used = adata.obs["bulk_labels"].cat.categories
-    sc.tl.dendrogram(adata, groupby="bulk_labels")
+    sc.tl.dendrogram(adata, groupby="bulk_labels", n_pcs=0)
     expected = adata.uns["dendrogram_bulk_labels"]
 
+    adata.X = array_type(adata.X)
     adata.obs["bulk_labels"] = adata.obs["bulk_labels"].cat.add_categories([
         "empty1",
         "empty2",
     ])
     caplog.clear()
-    dat = sc.tl.dendrogram(adata, groupby="bulk_labels", out=True)
+    dat = sc.tl.dendrogram(adata, groupby="bulk_labels", n_pcs=0, out=True)
     assert "['empty1', 'empty2']" in caplog.text
     assert "no observations" in caplog.text
 
@@ -159,12 +164,12 @@ def test_dendrogram_unused_categories(caplog: pytest.LogCaptureFixture) -> None:
     assert is_valid_linkage(dat["linkage"])
     # same tree over the used categories, with cluster ids shifted past the new leaves
     z, z_exp = dat["linkage"][: n - 1], expected["linkage"]
-    np.testing.assert_array_equal(z[:, 2:], z_exp[:, 2:])
+    np.testing.assert_allclose(z[:, 2:], z_exp[:, 2:], rtol=1e-5)
     np.testing.assert_array_equal(
         z[:, :2], np.where(z_exp[:, :2] < n, z_exp[:, :2], z_exp[:, :2] + 2)
     )
     corr = dat["correlation_matrix"]
     assert corr.shape == (n + 2, n + 2)
-    np.testing.assert_allclose(corr[:n, :n], expected["correlation_matrix"])
+    np.testing.assert_allclose(corr[:n, :n], expected["correlation_matrix"], rtol=1e-5)
     assert np.isnan(corr[n:]).all()
     assert np.isnan(corr[:, n:]).all()

@@ -10,6 +10,7 @@ from pandas.api.types import CategoricalDtype
 from scverse_misc import Deprecation, deprecated_arg
 
 from .. import logging as logg
+from .._compat import CSBase
 from .._docs import DEPR_KEY_ADDED, DEPR_RAW, doc_out_key
 from .._utils import (
     _doc_params,
@@ -18,6 +19,7 @@ from .._utils import (
     raise_not_implemented_error_if_backed_type,
 )
 from ..get import obs_df
+from ..get._aggregated import Aggregate
 from ..get._out import _legacy_out, _out_uns, _set_uns
 from ..get._types import AdRef
 from ..get._uns import _use_to_uns
@@ -172,13 +174,13 @@ def dendrogram(  # noqa: PLR0913
             raise ValueError(msg)
 
     if var_names is None:
-        rep_df = pd.DataFrame(
-            _choose_representation_compat(adata, use=use, use_rep=use_rep, n_pcs=n_pcs)
+        rep = _choose_representation_compat(
+            adata, use=use, use_rep=use_rep, n_pcs=n_pcs
         )
     else:
         gene_names = adata.raw.var_names if use_raw else adata.var_names
         with own_deprecations():
-            rep_df = obs_df(
+            rep = obs_df(
                 adata, keys=list(gene_names), use_raw=check_use_raw(adata, use_raw)
             )
 
@@ -191,13 +193,13 @@ def dendrogram(  # noqa: PLR0913
             ).astype("category")
     categorical.name = "_".join(groupby)
 
-    rep_df.index = categorical
-    categories: pd.Index = rep_df.index.categories
+    categories: pd.Index = categorical.cat.categories
 
     # aggregate values within categories using 'mean'.
     # Categories without observations get all-NaN rows (and correlations).
-    mean_df = rep_df.groupby(level=0, observed=True).mean().reindex(categories)
-    observed = categories.isin(rep_df.index.unique())
+    means = _category_means(rep, categorical.array)
+    mean_df = means.reindex(categories)
+    observed = categories.isin(means.index)
     if not observed.all():
         logg.warning(
             f"Categories {categories[~observed].tolist()} of {categorical.name!r} "
@@ -233,6 +235,16 @@ def dendrogram(  # noqa: PLR0913
     logg.info(f"Storing dendrogram info using `{dest!r}`")
     _set_uns(adata, dest, dat)
     return None
+
+
+def _category_means(
+    rep: np.ndarray | CSBase | pd.DataFrame, by: pd.Categorical
+) -> pd.DataFrame:
+    """Average the rows of `rep` within each category that has observations."""
+    by = by.remove_unused_categories()
+    if isinstance(rep, CSBase):
+        return pd.DataFrame(Aggregate(by, rep).mean(), index=by.categories)
+    return pd.DataFrame(rep).groupby(by, observed=True).mean()
 
 
 def _add_unobserved_leaves(z_var: np.ndarray, observed: np.ndarray) -> np.ndarray:
