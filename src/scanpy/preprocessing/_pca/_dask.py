@@ -65,6 +65,7 @@ class PCAEighDask:
         self.n_features_in_ = x.shape[1] if x.ndim > 1 else 1
         self.dtype_ = x.dtype
         covariance, self.mean_ = _cov_sparse_dask(x)
+        covariance *= self.n_samples_ / max(self.n_samples_ - 1, 1)
         self.explained_variance_, self.components_ = scipy.linalg.eigh(
             covariance, lower=False
         )

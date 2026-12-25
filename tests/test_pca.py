@@ -629,6 +629,10 @@ def test_covariance_eigh_impls(other_array_type):
     np.testing.assert_allclose(
         np.abs(adata_sparse_mem.obsm["X_pca"]), np.abs(adata_other.obsm["X_pca"])
     )
+    np.testing.assert_allclose(
+        adata_sparse_mem.uns["pca"]["variance"],
+        adata_other.uns["pca"]["variance"],
+    )
 
 
 @needs.dask
