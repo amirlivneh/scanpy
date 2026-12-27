@@ -72,6 +72,9 @@ def test_umap_init_dtype(*, out: str | bool, key_obsm: str, key_uns: str):
     assert pbmc1.uns["umap"]["params"]["a"] == pbmc2.uns[key_uns]["params"]["a"]
     assert pbmc1.uns["umap"]["params"]["b"] == pbmc2.uns[key_uns]["params"]["b"]
 
+    with pytest.raises(ValueError, match=r"`init_pos` has 50 rows"):
+        sc.tl.umap(pbmc1, init_pos=pbmc1.obsm["X_pca"][:50, :2])
+
 
 @needs.igraph
 @pytest.mark.parametrize(

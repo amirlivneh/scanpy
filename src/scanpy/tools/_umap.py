@@ -371,7 +371,11 @@ def _init_coords(
             return None
         case _:
             coords = init_pos
-    return check_array(coords, dtype=np.float32, accept_sparse=False)
+    coords = check_array(coords, dtype=np.float32, accept_sparse=False)
+    if coords.shape[0] != adata.n_obs:
+        msg = f"`init_pos` has {coords.shape[0]} rows, but `adata` has {adata.n_obs} observations."
+        raise ValueError(msg)
+    return coords
 
 
 def _umap_data(
