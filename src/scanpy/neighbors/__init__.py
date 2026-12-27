@@ -904,6 +904,9 @@ class Neighbors:
         if self._number_connected_components > 1:
             label = self._connected_components[1][i]
             mask = self._connected_components[1] == label
+        # the eigenvalue of a stationary state is 1, up to float32 precision
+        is_stationary = self.eigen_values > 1 - 1e-6
+        is_slow = (self.eigen_values >= 0.9994) & ~is_stationary
         row = sum(
             (
                 self.eigen_values[j]
@@ -911,10 +914,17 @@ class Neighbors:
                 * (self.eigen_basis[i, j] - self.eigen_basis[:, j])
             )
             ** 2
-            # account for float32 precision
-            for j in range(self.eigen_values.size)
-            if self.eigen_values[j] < 0.9994
+            for j in np.flatnonzero(~is_stationary & ~is_slow)
         )
+        if is_slow.any():
+            # Eigenvectors are scaled by the square root of each cell’s degree, like the
+            # stationary states. Remove this scale, as the large weights would amplify it
+            # until it hides the order of the cells.
+            scale = np.linalg.norm(self.eigen_basis[:, is_stationary], axis=1)
+            scale /= np.median(scale)
+            slow = self.eigen_basis[:, is_slow] / scale[:, None]
+            weights = self.eigen_values[is_slow] / (1 - self.eigen_values[is_slow])
+            row += ((weights * (slow[i] - slow)) ** 2).sum(axis=1)
         # thanks to Marius Lange for pointing Alex to this:
         # we will likely remove the contributions from the stationary state below when making
         # backwards compat breaking changes, they originate from an early implementation in 2015
@@ -922,8 +932,7 @@ class Neighbors:
         # PAGA paper) don't have it, which makes sense
         row += sum(
             (self.eigen_basis[i, k] - self.eigen_basis[:, k]) ** 2
-            for k in range(self.eigen_values.size)
-            if self.eigen_values[k] >= 0.9994
+            for k in np.flatnonzero(is_stationary)
         )
         if mask is not None:
             row[~mask] = np.inf
